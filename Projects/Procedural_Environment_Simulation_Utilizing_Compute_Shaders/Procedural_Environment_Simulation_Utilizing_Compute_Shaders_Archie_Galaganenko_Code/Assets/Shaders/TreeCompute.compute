@@ -1,0 +1,79 @@
+#pragma kernel UpdateTrees
+
+struct TreeData
+{
+    float3 position;
+    float padding;
+    float height;
+    float health;
+    float moisture;
+    float growthRate;
+    float moistureDrainRate;
+    float moistureFillRate;
+    float trunkWidth;
+    float foliageSize;
+};
+
+RWStructuredBuffer<TreeData> trees;
+float sunlight;
+float rainIntensity;
+int isRaining;
+float deltaTime;
+float competitionRadius;
+int treeCount;
+
+
+[numthreads(64,1,1)]
+void UpdateTrees(uint3 id : SV_DispatchThreadID)
+{
+
+    if (id.x >= (uint) treeCount)
+    {
+        return;
+    }
+    TreeData tree = trees[id.x];
+    
+    if (isRaining == 1)
+    {
+        tree.moisture += rainIntensity * tree.moistureFillRate * deltaTime;
+    }
+    else
+    {
+        tree.moisture -= tree.moistureDrainRate * deltaTime;
+    }
+    tree.moisture = clamp(tree.moisture, 0.0f, 1.0f);
+    
+    int nearbyCount = 0;
+    for (int i = 0; i < treeCount; i++)
+    {
+        if (i == (int) id.x)
+        {
+            continue;
+        }
+            
+        float3 diff = tree.position - trees[i].position;
+        float sqrDist = dot(diff, diff);
+        if (sqrDist < competitionRadius * competitionRadius)
+        {
+            float heightDiff = trees[i].height - tree.height;
+            if (heightDiff > 0)
+            {
+                nearbyCount++;
+            }       
+        }
+    }
+
+    float densityFactor = 1.0f / (1.0f + nearbyCount);
+    float moistureFactor = lerp(0.2f, 1.0f, tree.moisture);
+    float growth = tree.growthRate * sunlight * densityFactor * moistureFactor;
+    tree.height += growth * deltaTime;
+    float competitionStress = 1.0f - (1.0f / (1.0f + nearbyCount));
+    float moistureStress = 1.0f - tree.moisture;
+    float healthFactor = (sunlight - 0.3f) - (competitionStress * 0.5f) - (moistureStress * 0.3f);
+    
+    tree.health += healthFactor * deltaTime;
+    tree.health = clamp(tree.health, 0.0f, 1.0f);
+
+    trees[id.x] = tree;
+    
+}
